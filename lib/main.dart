@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 void main() {
   runApp(const MyApp());
@@ -35,13 +37,38 @@ class _EkycRndScreenState extends State<EkycRndScreen> {
   bool isLoading = false;
 
   Future<void> pickImage(ImageSource source) async {
+    // 1️⃣ Permission check
+    if (source == ImageSource.camera) {
+      final status = await Permission.camera.request();
+      if (!status.isGranted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Camera permission is required")),
+        );
+        return;
+      }
+    } else if (source == ImageSource.gallery) {
+      final status = Platform.isAndroid
+          ? await Permission.storage.request()
+          : await Permission.photos.request();
+
+      if (!status.isGranted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Gallery permission is required")),
+        );
+        return;
+      }
+    }
+
+    // 2️⃣ Pick image
     final picker = ImagePicker();
-    final XFile? image = await picker.pickImage(source: source);
+    final XFile? image = await picker.pickImage(
+      source: source,
+      maxWidth: 1080,
+      maxHeight: 1080,
+    );
     if (image == null) return;
 
-    setState(() {
-      selectedFile = File(image.path);
-    });
+    setState(() => selectedFile = File(image.path));
   }
 
   @override
@@ -109,8 +136,10 @@ class _NIDSelfieValidationWidgetState extends State<NIDSelfieValidationWidget> {
   String result = "";
   Map<String, bool> detailStatus = {};
 
+  // =================== NID OCR Validation ===================
   Future<void> validateNID() async {
     setState(() => loading = true);
+
     final quality = await ImageQualityValidator.validate(widget.file);
     final ocrText = await extractText(widget.file);
     final nidDetail = validateBangladeshNIDDetails(ocrText);
@@ -133,17 +162,13 @@ class _NIDSelfieValidationWidgetState extends State<NIDSelfieValidationWidget> {
     });
   }
 
+  // =================== Selfie Validation ===================
   Future<void> validateSelfie() async {
     setState(() => loading = true);
 
-    // Check image quality
     final quality = await ImageQualityValidator.validate(widget.file);
-
-    // Check for exactly one face
-    bool faceOk = await hasSingleFace(widget.file);
-
-    // Determine final selfie validation
-    bool selfieValid = quality.isValid && faceOk;
+    final faceOk = await hasSingleFace(widget.file);
+    final selfieValid = quality.isValid && faceOk;
 
     setState(() {
       loading = false;
@@ -151,7 +176,6 @@ class _NIDSelfieValidationWidgetState extends State<NIDSelfieValidationWidget> {
           ? "✅ SELFIE VERIFIED (Good Quality & 1 Face)"
           : "❌ SELFIE INVALID";
 
-      // Detailed step-by-step status
       detailStatus = {
         'Image Quality': quality.isValid,
         'Blurry': !quality.isBlurry,
@@ -163,6 +187,8 @@ class _NIDSelfieValidationWidgetState extends State<NIDSelfieValidationWidget> {
       };
     });
   }
+
+  // =================== OCR Text Extraction ===================
   Future<String> extractText(File file) async {
     final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
     final inputImage = InputImage.fromFile(file);
@@ -184,7 +210,7 @@ class _NIDSelfieValidationWidgetState extends State<NIDSelfieValidationWidget> {
     if (dobRegex1.hasMatch(text) || dobRegex2.hasMatch(text)) { score++; dob = true; }
 
     List<String> engWords = ["national id","date of birth","birth","father","mother"];
-    for(var w in engWords){if(lower.contains(w)){score++; englishKeywords=true; break;}}
+    for(var w in engWords){ if(lower.contains(w)){score++; englishKeywords=true; break;} }
 
     if(text.contains("বাংলাদেশ") || lower.contains("bangladesh")){score++;}
 
@@ -199,8 +225,10 @@ class _NIDSelfieValidationWidgetState extends State<NIDSelfieValidationWidget> {
     };
   }
 
+  // =================== Face Detection ===================
   Future<bool> hasSingleFace(File file) async {
-    final faceDetector = FaceDetector(options: FaceDetectorOptions(performanceMode: FaceDetectorMode.accurate));
+    final faceDetector = FaceDetector(
+        options: FaceDetectorOptions(performanceMode: FaceDetectorMode.accurate));
     final inputImage = InputImage.fromFile(file);
     final faces = await faceDetector.processImage(inputImage);
     await faceDetector.close();
@@ -221,14 +249,16 @@ class _NIDSelfieValidationWidgetState extends State<NIDSelfieValidationWidget> {
               onPressed: validateNID,
               icon: const Icon(Icons.document_scanner),
               label: const Text("Validate NID OCR"),
-              style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15)),
+              style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15)),
             ),
             const SizedBox(height: 10),
             ElevatedButton.icon(
               onPressed: validateSelfie,
               icon: const Icon(Icons.face),
               label: const Text("Validate Selfie"),
-              style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15)),
+              style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15)),
             ),
             const SizedBox(height: 15),
             if(loading) const CircularProgressIndicator(),
@@ -239,13 +269,17 @@ class _NIDSelfieValidationWidgetState extends State<NIDSelfieValidationWidget> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(e.key),
-                    Icon(e.value ? Icons.check_circle : Icons.cancel, color: e.value? Colors.green : Colors.red,)
+                    Icon(e.value ? Icons.check_circle : Icons.cancel,
+                      color: e.value ? Colors.green : Colors.red,)
                   ],
                 )).toList(),
               ),
             const SizedBox(height: 15),
             if(result.isNotEmpty)
-              Text(result, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold), textAlign: TextAlign.center,)
+              Text(result,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              )
           ],
         ),
       ),
@@ -253,10 +287,19 @@ class _NIDSelfieValidationWidgetState extends State<NIDSelfieValidationWidget> {
   }
 }
 
+// =================== Image Quality ===================
 class ImageQualityResult {
   final bool isBlurry, isTooDark, isTooBright, hasGlare, isLowResolution;
-  ImageQualityResult({required this.isBlurry, required this.isTooDark, required this.isTooBright, required this.hasGlare, required this.isLowResolution});
-  bool get isValid => !isBlurry && !isTooDark && !isTooBright && !hasGlare && !isLowResolution;
+  ImageQualityResult({
+    required this.isBlurry,
+    required this.isTooDark,
+    required this.isTooBright,
+    required this.hasGlare,
+    required this.isLowResolution
+  });
+
+  bool get isValid =>
+      !isBlurry && !isTooDark && !isTooBright && !hasGlare && !isLowResolution;
 }
 
 class ImageQualityValidator {
@@ -268,6 +311,7 @@ class ImageQualityValidator {
     final grayscale = img.grayscale(image);
     bool isLowResolution = image.width<800 || image.height<600;
 
+    // Blurriness detection
     double mean=0, variance=0;
     int totalPixels = grayscale.width*grayscale.height;
     for(int y=0;y<grayscale.height;y++){
@@ -294,10 +338,17 @@ class ImageQualityValidator {
         if(p.r>250 && p.g>250 && p.b>250) glare++;
       }
     }
+
     bool isTooDark = (dark/totalPixels)>0.4;
-    bool isTooBright=(bright/totalPixels)>0.4;
+    bool isTooBright = (bright/totalPixels)>0.4;
     bool hasGlare = (glare/totalPixels)>0.1;
 
-    return ImageQualityResult(isBlurry: isBlurry,isTooDark:isTooDark,isTooBright:isTooBright,hasGlare:hasGlare,isLowResolution:isLowResolution);
+    return ImageQualityResult(
+        isBlurry: isBlurry,
+        isTooDark: isTooDark,
+        isTooBright: isTooBright,
+        hasGlare: hasGlare,
+        isLowResolution: isLowResolution
+    );
   }
 }

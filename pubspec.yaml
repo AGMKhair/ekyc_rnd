@@ -50,6 +50,8 @@ dev_dependencies:
 
   google_mlkit_face_detection: ^0.10.1
   google_mlkit_text_recognition: ^0.13.0
+
+  permission_handler: ^11.3.1
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
